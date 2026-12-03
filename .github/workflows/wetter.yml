@@ -23,7 +23,7 @@ permissions:
 jobs:
   wetter:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 120   # (03.12.2026: opendata.dwd.de liefert seit 02.12. langsam, 2–66 s je Datei statt < 1 s; Läufe 107/108 nach 40 Min. abgebrochen; T-161)
     steps:
       - name: Auschecken
         uses: actions/checkout@v5
@@ -40,7 +40,7 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Vorhersagen bauen
-        run: python wetter/baue_wetter.py
+        run: python wetter/baue_wetter.py --arbeiter 8   # (03.12.2026: Downloads sind der Engpass, nicht die Rechenzeit; T-161)
 
       - name: Ergebnis zeigen
         run: |
