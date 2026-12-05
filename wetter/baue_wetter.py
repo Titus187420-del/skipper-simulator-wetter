@@ -22,6 +22,14 @@ Dateinamen unterscheiden sich je Modell (Falle aus der BinnenSkipper-Pipeline):
            (Parameter GROSS, ohne "2d_")
   Der Ordner heisst immer klein: .../grib/<HH>/<param>/
 
+⚠️ DWD-UMZUG (bemerkt 2026-12-03): Der alte Ort .../grib/ wird nicht mehr
+gefuellt. Neu (zuerst probiert, der alte bleibt als Rueckfall):
+  .../nwp/v1/m/<modell>/p/<PARAM>/r/<JJJJ-MM-TT>T<HH>%3A00/s/PT<FFF>H00M.grib2
+  Druckflaeche: .../p/<PARAM>/lvt1/100/lv1/<Pa>/r/...   (850 hPa = 85000)
+ungepackt und NUR im Dreiecksgitter. Die Lage der Zellen steht in CLAT/CLON
+(Stunde 000); je Punkt wird die naechste Zelle genommen. Die Sichtweite (VIS)
+bietet der neue Ort nicht an -- "sicht" bleibt dann leer.
+
 Lizenz der Daten: GeoNutzV, Quellenvermerk "Deutscher Wetterdienst (ICON), bearbeitet".
 """
 
@@ -49,6 +57,9 @@ import xarray as xr
 
 WURZEL = Path(__file__).resolve().parent.parent
 BASIS_URL = "https://opendata.dwd.de/weather/nwp"
+NEU_URL = f"{BASIS_URL}/v1/m"
+# Felder, die es am neuen Ort nicht gibt (Stand 04.12.2026).
+NEU_FEHLT = {"vis"}
 QUELLE = "Deutscher Wetterdienst (ICON), bearbeitet"
 
 # Abstand (Grad) zum Rand des ICON-D2-Gebiets, den ein Punkt mindestens haben
@@ -110,7 +121,24 @@ ICON_EU = Modell("icon-eu", "ICON-EU", "europe", 72, (0, 3, 6, 9, 12, 15, 18, 21
 MODELLE = {"icon-d2": ICON_D2, "icon-eu": ICON_EU}
 
 
-def url_zu(modell: Modell, lauf: dt.datetime, feld: Feld, stunde: int) -> str:
+# Welcher Ort je Modell gilt ("neu"/"alt"); setzt neuester_lauf.
+_QUELLE: Dict[str, str] = {}
+
+# Je Punkt: (Zellnummer, Zahl der Zellen, Umgebung ganz im Modellgebiet?)
+Zellen = Dict[str, Tuple[int, int, bool]]
+
+
+def url_zu(modell: Modell, lauf: dt.datetime, feld: Feld, stunde: int,
+           quelle: Optional[str] = None) -> Optional[str]:
+    """None = dieses Feld gibt es an diesem Ort nicht."""
+    if quelle is None:
+        quelle = _QUELLE.get(modell.kurz, "neu")
+    if quelle == "neu":
+        if feld.ordner in NEU_FEHLT:
+            return None
+        ebene = f"/lvt1/100/lv1/{feld.ebene * 100}" if feld.ebene else ""
+        return (f"{NEU_URL}/{modell.kurz}/p/{feld.eu}{ebene}/r/{lauf:%Y-%m-%dT%H}%3A00/s/"
+                f"PT{stunde:03d}H00M.grib2")
     teil = feld.d2 if modell is ICON_D2 else feld.eu
     if feld.ebene:
         name = (f"{modell.kurz}_{modell.gitter}_regular-lat-lon_pressure-level_"
@@ -145,11 +173,16 @@ def url_da(url: str) -> bool:
         return False
 
 
-def lauf_vollstaendig(modell: Modell, lauf: dt.datetime) -> bool:
+def lauf_vollstaendig(modell: Modell, lauf: dt.datetime, quelle: str) -> bool:
     """Alle Felder muessen ihre LETZTE Stunde schon haben (der DWD schreibt die
-    Stunden der Reihe nach; die letzte beweist, dass der Lauf fertig ist)."""
-    return all(url_da(url_zu(modell, lauf, f, modell.bis_stunde)) for f in FELDER if f.pflicht) \
-        and all(url_da(url_zu(modell, lauf, f, modell.bis_stunde)) for f in FELDER if not f.pflicht)
+    Stunden der Reihe nach; die letzte beweist, dass der Lauf fertig ist).
+    Felder, die es am Ort gar nicht gibt, zaehlen nicht."""
+    urls = [url_zu(modell, lauf, f, modell.bis_stunde, quelle) for f in FELDER]
+    pflicht = [u for u, f in zip(urls, FELDER) if f.pflicht]
+    if any(u is None for u in pflicht):
+        return False
+    return all(url_da(u) for u in pflicht) \
+        and all(url_da(u) for u, f in zip(urls, FELDER) if not f.pflicht and u is not None)
 
 
 def neuester_lauf(modell: Modell, jetzt: dt.datetime) -> Optional[dt.datetime]:
@@ -162,23 +195,31 @@ def neuester_lauf(modell: Modell, jetzt: dt.datetime) -> Optional[dt.datetime]:
                 break
         zeiger -= dt.timedelta(hours=1)
     for lauf in kandidaten:
-        if lauf_vollstaendig(modell, lauf):
-            log.info("[%s] Lauf %s UTC ist vollstaendig (%.1f h alt)", modell.name,
-                     f"{lauf:%Y-%m-%d %H}:00", (jetzt - lauf).total_seconds() / 3600)
-            return lauf
+        # Neuer Ort zuerst, der alte nur als Rueckfall (DWD-Umzug 2026-12-03).
+        for quelle in ("neu", "alt"):
+            if lauf_vollstaendig(modell, lauf, quelle):
+                _QUELLE[modell.kurz] = quelle
+                log.info("[%s] Lauf %s UTC ist vollstaendig (%s Ort, %.1f h alt)", modell.name,
+                         f"{lauf:%Y-%m-%d %H}:00", quelle, (jetzt - lauf).total_seconds() / 3600)
+                return lauf
         log.info("[%s] Lauf %s UTC noch nicht vollstaendig, probiere aelteren",
                  modell.name, f"{lauf:%H}:00")
     log.error("[%s] kein vollstaendiger Lauf gefunden", modell.name)
     return None
 
 
+def _entpacke(url: str, roh: bytes) -> bytes:
+    # Neuer Ort: ungepackt. Alter Ort: .bz2.
+    return bz2.decompress(roh) if url.endswith(".bz2") else roh
+
+
 def lade(url: str, zwischenspeicher: Optional[Path]) -> Optional[bytes]:
-    """bz2-Datei laden und entpacken. None bei 404 oder dauerhaftem Fehler."""
+    """Datei laden (bz2 entpacken). None bei 404 oder dauerhaftem Fehler."""
     datei = None
     if zwischenspeicher is not None:
         datei = zwischenspeicher / hashlib.sha1(url.encode()).hexdigest()
         if datei.exists():
-            return bz2.decompress(datei.read_bytes())
+            return _entpacke(url, datei.read_bytes())
     for versuch in range(1, WIEDERHOLUNGEN + 1):
         try:
             r = sitzung().get(url, timeout=HTTP_TIMEOUT)
@@ -188,7 +229,7 @@ def lade(url: str, zwischenspeicher: Optional[Path]) -> Optional[bytes]:
             if datei is not None:
                 datei.parent.mkdir(parents=True, exist_ok=True)
                 datei.write_bytes(r.content)
-            return bz2.decompress(r.content)
+            return _entpacke(url, r.content)
         except (requests.RequestException, OSError) as exc:
             log.warning("Abruf %d/%d gescheitert (%s): %s", versuch, WIEDERHOLUNGEN,
                         url.rsplit("/", 1)[-1], exc)
@@ -203,7 +244,62 @@ def lade(url: str, zwischenspeicher: Optional[Path]) -> Optional[bytes]:
 Punkt = Tuple[str, float, float]   # (name, lat, lon)
 
 
-def lese_punkte(grib: bytes, punkte: List[Punkt]) -> Dict[str, Tuple[Optional[float], bool]]:
+def lese_feld(grib: bytes) -> np.ndarray:
+    """Datei des Dreiecksgitters -> flaches Feld (erster Schritt)."""
+    with tempfile.NamedTemporaryFile(suffix=".grib2", delete=False) as t:
+        t.write(grib)
+        pfad = t.name
+    try:
+        ds = xr.open_dataset(pfad, engine="cfgrib", backend_kwargs={"indexpath": ""})
+        werte = np.asarray(ds[list(ds.data_vars)[0]].values, dtype=float)
+        ds.close()
+        return werte.reshape(-1)
+    finally:
+        try:
+            os.unlink(pfad)
+        except OSError:
+            pass
+
+
+def finde_zellen(modell: Modell, lauf: dt.datetime, punkte: List[Punkt],
+                 zwischenspeicher: Optional[str]) -> Optional[Zellen]:
+    """Je Punkt die naechste Zelle des Dreiecksgitters (aus CLAT/CLON), dazu: liegt
+    die Umgebung (D2_RAND_GRAD) ganz im Modellgebiet?"""
+    zs = Path(zwischenspeicher) if zwischenspeicher else None
+    url = f"{NEU_URL}/{modell.kurz}/p/{{}}/r/{lauf:%Y-%m-%dT%H}%3A00/s/PT000H00M.grib2"
+    roh_lat, roh_lon = lade(url.format("CLAT"), zs), lade(url.format("CLON"), zs)
+    if roh_lat is None or roh_lon is None:
+        log.error("[%s] Zellkoordinaten (CLAT/CLON) nicht ladbar", modell.name)
+        return None
+    clat, clon = lese_feld(roh_lat), lese_feld(roh_lon)
+    if float(np.nanmax(np.abs(clat))) <= math.pi / 2 + 1e-6:   # Bogenmass?
+        clat, clon = np.degrees(clat), np.degrees(clon)
+    clon = np.where(clon > 180.0, clon - 360.0, clon)
+
+    def naechste(lat: float, lon: float) -> Tuple[int, float]:
+        k = math.cos(math.radians(lat))
+        d = (clat - lat) ** 2 + ((clon - lon) * k) ** 2
+        i = int(np.nanargmin(d))
+        return i, math.sqrt(float(d[i]))
+
+    aus: Zellen = {}
+    for name, lat, lon in punkte:
+        i, abstand = naechste(lat, lon)
+        # Im Gebiet = auch in Rand-Abstand nach N/S/O/W liegt eine Zelle dicht dabei
+        # (ausserhalb des Gebiets waere die naechste Zelle weit weg am Rand).
+        r = D2_RAND_GRAD
+        rk = r / max(0.2, math.cos(math.radians(lat)))
+        ok = abstand < 0.05 and all(
+            naechste(la, lo)[1] < 0.05
+            for la, lo in ((lat + r, lon), (lat - r, lon), (lat, lon + rk), (lat, lon - rk)))
+        aus[name] = (i, int(clat.size), ok)
+        log.info("[%s] %s -> Zelle %d (%.3f N, %.3f E)%s", modell.name, name, i,
+                 clat[i], clon[i], "" if ok else ", Rand/ausserhalb")
+    return aus
+
+
+def lese_punkte(grib: bytes, punkte: List[Punkt],
+                zellen: Optional[Zellen] = None) -> Dict[str, Tuple[Optional[float], bool]]:
     """Wert am naechsten Gitterpunkt je Punkt, dazu: ist die Umgebung (D2_RAND_GRAD)
     ganz gefuellt? (Letzteres entscheidet, ob ICON-D2 den Punkt abdeckt.)"""
     with tempfile.NamedTemporaryFile(suffix=".grib2", delete=False) as t:
@@ -213,6 +309,17 @@ def lese_punkte(grib: bytes, punkte: List[Punkt]) -> Dict[str, Tuple[Optional[fl
         ds = xr.open_dataset(pfad, engine="cfgrib", backend_kwargs={"indexpath": ""})
         da = ds[list(ds.data_vars)[0]]
         werte = np.asarray(da.values, dtype=float)
+        # Neuer DWD-Ort: Dreiecksgitter ohne latitude/longitude-Achsen.
+        if "latitude" not in da.dims:
+            ds.close()
+            if zellen is None:
+                raise ValueError("Dreiecksgitter ohne Zellkoordinaten")
+            aus_z: Dict[str, Tuple[Optional[float], bool]] = {}
+            for name, _lat, _lon in punkte:
+                i, n, ok = zellen[name]
+                w = float(werte.reshape(-1, n)[0][i])
+                aus_z[name] = (w if math.isfinite(w) else None, ok)
+            return aus_z
         if werte.ndim == 3:
             # tot_prec (ICON-D2) traegt 4 Viertelstunden je Datei; der erste
             # Schritt ist die volle Stunde.
@@ -244,25 +351,28 @@ def lese_punkte(grib: bytes, punkte: List[Punkt]) -> Dict[str, Tuple[Optional[fl
 def aufgabe(args) -> Tuple[str, int, Optional[Dict[str, Tuple[Optional[float], bool]]]]:
     """Ein Prozess: eine Datei laden, lesen. (Prozesse statt Threads: ecCodes
     gilt in Python nicht als zuverlaessig threadsicher.)"""
-    url, ordner, stunde, punkte, zwischenspeicher = args
+    url, ordner, stunde, punkte, zwischenspeicher, zellen = args
     logging.getLogger("cfgrib").setLevel(logging.ERROR)
+    if url is None:
+        return ordner, stunde, None
     roh = lade(url, Path(zwischenspeicher) if zwischenspeicher else None)
     if roh is None:
         return ordner, stunde, None
     try:
-        return ordner, stunde, lese_punkte(roh, punkte)
+        return ordner, stunde, lese_punkte(roh, punkte, zellen)
     except Exception as exc:  # noqa: BLE001 - cfgrib wirft vieles
         log.warning("GRIB nicht lesbar (%s +%dh): %s", ordner, stunde, exc)
         return ordner, stunde, None
 
 
 def lade_modell(modell: Modell, lauf: dt.datetime, punkte: List[Punkt],
-                zwischenspeicher: Optional[str], arbeiter: int
+                zwischenspeicher: Optional[str], arbeiter: int,
+                zellen: Optional[Zellen] = None,
                 ) -> Dict[str, Dict[int, Dict[str, Tuple[Optional[float], bool]]]]:
     """-> {feld: {stunde: {punkt: (wert, fenster_ok)}}}"""
     stunden = list(range(0, modell.bis_stunde + 1))
-    auftraege = [(url_zu(modell, lauf, f, h), f.ordner, h, punkte, zwischenspeicher)
-                 for f in FELDER for h in stunden]
+    auftraege = [(url_zu(modell, lauf, f, h), f.ordner, h, punkte, zwischenspeicher, zellen)
+                 for f in FELDER for h in stunden if url_zu(modell, lauf, f, h) is not None]
     ergebnis: Dict[str, Dict[int, dict]] = {f.ordner: {} for f in FELDER}
     with cf.ProcessPoolExecutor(max_workers=arbeiter) as pool:
         for ordner, h, aus in pool.map(aufgabe, auftraege, chunksize=2):
@@ -394,8 +504,11 @@ def main() -> int:
         if lauf is not None:
             # Gebietspruefung mit einer kleinen Vorab-Datei (u_10m, Stunde 1).
             u1 = url_zu(ICON_D2, lauf, FELDER[0], 1)
+            d2_zellen = (finde_zellen(ICON_D2, lauf, [punkte[n] for n in d2_kandidaten],
+                                      a.zwischenspeicher)
+                         if _QUELLE.get(ICON_D2.kurz) == "neu" else None)
             ordner, h, pr = aufgabe((u1, "u_10m", 1, [punkte[n] for n in d2_kandidaten],
-                                     a.zwischenspeicher))
+                                     a.zwischenspeicher, d2_zellen))
             if pr is None:
                 log.error("[ICON-D2] Gebietspruefung nicht moeglich")
             else:
@@ -408,7 +521,7 @@ def main() -> int:
                         log.info("[ICON-D2] %s liegt nicht sicher im Gebiet -> ICON-EU", n)
                 if zuordnung:
                     roh["icon-d2"] = lade_modell(ICON_D2, lauf, [punkte[n] for n in zuordnung],
-                                                 a.zwischenspeicher, a.arbeiter)
+                                                 a.zwischenspeicher, a.arbeiter, d2_zellen)
                     laeufe["icon-d2"] = lauf
         else:
             log.warning("ICON-D2 nicht verfuegbar -> betroffene Reviere versuchen ICON-EU")
@@ -417,11 +530,16 @@ def main() -> int:
     rest = [r["name"] for r in reviere if r["name"] not in zuordnung]
     if rest:
         lauf = neuester_lauf(ICON_EU, jetzt)
+        eu_zellen = None
+        if lauf is not None and _QUELLE.get(ICON_EU.kurz) == "neu":
+            eu_zellen = finde_zellen(ICON_EU, lauf, [punkte[n] for n in rest], a.zwischenspeicher)
+            if eu_zellen is None:
+                lauf = None
         if lauf is not None:
             for n in rest:
                 zuordnung[n] = "icon-eu"
             roh["icon-eu"] = lade_modell(ICON_EU, lauf, [punkte[n] for n in rest],
-                                         a.zwischenspeicher, a.arbeiter)
+                                         a.zwischenspeicher, a.arbeiter, eu_zellen)
             laeufe["icon-eu"] = lauf
 
     # --- 3. Dateien schreiben ----------------------------------------------
