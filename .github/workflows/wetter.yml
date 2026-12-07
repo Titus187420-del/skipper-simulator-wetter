@@ -23,7 +23,7 @@ permissions:
 jobs:
   wetter:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120   # (03.12.2026: opendata.dwd.de liefert seit 02.12. langsam, 2–66 s je Datei statt < 1 s; Läufe 107/108 nach 40 Min. abgebrochen; T-161)
+    timeout-minutes: 60   # (07.12.2026: 60 statt 120 auf Titus' Vorgabe; 03.12. war opendata.dwd.de langsam, 2–66 s je Datei, Läufe 107/108 nach 40 Min. abgebrochen; T-161)
     steps:
       - name: Auschecken
         uses: actions/checkout@v5
