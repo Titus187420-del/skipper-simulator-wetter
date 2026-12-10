@@ -400,6 +400,13 @@ def ganz(x: Optional[float]) -> Optional[int]:
     return int(round(x))
 
 
+def im_bereich(x: Optional[float], unten: float, oben: float) -> Optional[float]:
+    """Wertegrenzen (T-210/A3-11): Unsinniges (NaN, Unendlich, ausserhalb des Moeglichen) wird verworfen -> None."""
+    if x is None or not math.isfinite(x) or x < unten or x > oben:
+        return None
+    return x
+
+
 def iso(t: dt.datetime) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -416,6 +423,8 @@ def stunden_fuer(punkt: str, lauf: dt.datetime, modell: Modell,
         if u is None or v is None:
             continue
         wind_ms = math.hypot(u, v)
+        if im_bereich(wind_ms * 3.6, 0.0, 300.0) is None:
+            continue   # unsinniger Wind (> 300 km/h, NaN): ganze Stunde weglassen statt Ausreisser zu zeigen
         # Meteorologisch: Richtung, AUS der der Wind kommt.
         aus = (math.degrees(math.atan2(-u, -v)) + 360.0) % 360.0
         hu, hv = w("u", h), w("v", h)   # (Wind in 850 hPa, fuer die Wolken)
@@ -427,13 +436,13 @@ def stunden_fuer(punkt: str, lauf: dt.datetime, modell: Modell,
             "t": iso(lauf + dt.timedelta(hours=h)),
             "wind": runde(wind_ms * 3.6),
             "aus": ganz(aus) % 360 if ganz(aus) is not None else None,
-            "temp": runde(None if w("t_2m", h) is None else w("t_2m", h) - 273.15),
-            "boeen": runde(None if w("vmax_10m", h) is None else w("vmax_10m", h) * 3.6),
-            "regen": runde(regen),
-            "wolken": ganz(w("clct", h)),
-            "code": ganz(w("ww", h)),
-            "sicht": ganz(w("vis", h)),
-            "hwind": None if hu is None or hv is None else runde(math.hypot(hu, hv) * 3.6),
+            "temp": runde(im_bereich(None if w("t_2m", h) is None else w("t_2m", h) - 273.15, -70.0, 60.0)),
+            "boeen": runde(im_bereich(None if w("vmax_10m", h) is None else w("vmax_10m", h) * 3.6, 0.0, 400.0)),
+            "regen": runde(im_bereich(regen, 0.0, 300.0)),
+            "wolken": ganz(im_bereich(w("clct", h), 0.0, 100.0)),
+            "code": ganz(im_bereich(w("ww", h), 0.0, 99.0)),
+            "sicht": ganz(im_bereich(w("vis", h), 0.0, 200000.0)),
+            "hwind": None if hu is None or hv is None else runde(im_bereich(math.hypot(hu, hv) * 3.6, 0.0, 500.0)),
             "haus": None if hu is None or hv is None else ganz((math.degrees(math.atan2(-hu, -hv)) + 360.0) % 360.0) % 360,
         })
     return zeilen

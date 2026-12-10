@@ -27,6 +27,10 @@ AUS = os.environ.get("STURM_OUT_DIR") or "ausgabe-sturm"
 
 
 def holen() -> dict:
+    # Test ohne Netz: STURM_FEED_DATEI=<Pfad> liest die Datei statt des DWD-Feeds (nur zum lokalen Pruefen)
+    if os.environ.get("STURM_FEED_DATEI"):
+        with open(os.environ["STURM_FEED_DATEI"], "rb") as f:
+            return json.loads(f.read().decode("utf-8"))
     anfrage = urllib.request.Request(FEED, headers={"User-Agent": "SkipperSimulator-Wetter/1.0"})
     with urllib.request.urlopen(anfrage, timeout=30) as antwort:
         roh = antwort.read()
@@ -60,13 +64,37 @@ def stufe(eintrag) -> int:
     return 1
 
 
+def feed_pruefen(feed, jetzt: float | None = None) -> str | None:
+    """Gibt None zurueck, wenn der Feed plausibel ist, sonst den Grund (T-210/A3-01).
+    Ein leerer/kaputter/veralteter Feed darf NIE als frische Entwarnung gestempelt werden."""
+    if not isinstance(feed, dict):
+        return "Feed ist kein JSON-Objekt"
+    if not isinstance(feed.get("binnenSee"), dict):
+        return "Feld binnenSee fehlt oder ist kein Objekt"
+    if not isinstance(feed.get("warnings"), dict) or not feed["warnings"]:
+        return "Feld warnings fehlt oder ist leer"
+    t = feed.get("time")
+    if isinstance(t, bool) or not isinstance(t, (int, float)):
+        return "Feld time fehlt oder ist keine Zahl"
+    alter = ((jetzt if jetzt is not None else time.time()) * 1000 - t) / 60000.0  # Minuten
+    if alter > 180:
+        return f"Feed ist {alter:.0f} Minuten alt (mehr als 180)"
+    if alter < -15:
+        return "Zeit des Feeds liegt in der Zukunft"
+    return None
+
+
 def main() -> int:
     try:
         feed = holen()
     except Exception as fehler:  # noqa: BLE001 — jeder Fehler: alte Datei bleibt, Lauf rot
         print(f"::error::WarnWetter-Feed nicht lesbar: {fehler}", file=sys.stderr)
         return 1
-    see = feed.get("binnenSee") if isinstance(feed.get("binnenSee"), dict) else {}
+    grund = feed_pruefen(feed)
+    if grund:  # alte Datei bleibt unveraendert liegen (die App wirft sie nach 30 Minuten selbst weg), Lauf rot, kein Upload
+        print(f"::error::WarnWetter-Feed unplausibel, nichts geschrieben: {grund}", file=sys.stderr)
+        return 1
+    see = feed["binnenSee"]
     bereiche = {}
     for name, zelle in ZELLEN.items():
         eintrag = see.get(zelle)
@@ -76,8 +104,10 @@ def main() -> int:
         bereiche[name] = stufe(eintrag)
     os.makedirs(AUS, exist_ok=True)
     aus = {"zeit": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "quelle": "Deutscher Wetterdienst (WarnWetter)", "bereiche": bereiche}
-    with open(os.path.join(AUS, "sturmwarn-bodensee.json"), "w", encoding="utf-8") as f:
+    ziel = os.path.join(AUS, "sturmwarn-bodensee.json")
+    with open(ziel + ".neu", "w", encoding="utf-8") as f:   # erst daneben schreiben, dann umbenennen
         json.dump(aus, f, ensure_ascii=False)
+    os.replace(ziel + ".neu", ziel)
     print(json.dumps(aus, ensure_ascii=False))
     return 0
 

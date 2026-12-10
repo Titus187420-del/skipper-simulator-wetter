@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - name: Auschecken
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Warnung holen
         run: python3 wetter/sturmwarn_bodensee.py
@@ -34,4 +34,10 @@ jobs:
           FTP_PASS: ${{ secrets.WETTER_FTP_PASS }}
           FTP_REMOTE_DIR: wetter
           WEATHER_OUT_DIR: ausgabe-sturm
-        run: python3 wetter/hochladen.py
+        # python3 -I -S: nur Standardbibliothek, keine Fremdpakete (T-210/A3-04)
+        run: python3 -I -S wetter/hochladen.py
+
+      # Gegenprobe (T-210/A3-11): Die Datei muss unter der oeffentlichen Adresse frisch sein, sonst rot.
+      # Bei leerem/kaputtem DWD-Feed bricht schon "Warnung holen" ab (alte Datei bleibt, nichts wird hochgeladen).
+      - name: Gegenprobe ueber die oeffentliche Adresse
+        run: python3 -I -S wetter/pruefe_veroeffentlicht.py --minuten 30 https://www.huggie.de/skippersimulator/wetter/sturmwarn-bodensee.json

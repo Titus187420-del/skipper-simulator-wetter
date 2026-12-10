@@ -81,6 +81,29 @@ class _FTPS(ftplib.FTP_TLS):
         return conn, size
 
 
+def _sicher_ablegen(ftp, handle, remote: str) -> None:
+    """Erst als <name>.hochladen ablegen, dann umbenennen (T-210/A3-11): Die App sieht nie eine halb geschriebene Datei.
+    Erlaubt der Server das Ueberschreiben per Umbenennen nicht, wird die alte Datei geloescht und dann umbenannt;
+    scheitert auch das, wird wie frueher direkt geschrieben."""
+    zwischen = remote + ".hochladen"
+    try:
+        ftp.storbinary(f"STOR {zwischen}", handle)
+        try:
+            ftp.rename(zwischen, remote)
+        except ftplib.error_perm:
+            ftp.delete(remote)
+            ftp.rename(zwischen, remote)
+        return
+    except ftplib.error_perm as exc:
+        print(f"::warning::Umbenennen nicht moeglich ({exc}) -- schreibe direkt.")
+        try:
+            ftp.delete(zwischen)
+        except Exception:  # noqa: BLE001
+            pass
+    handle.seek(0)
+    ftp.storbinary(f"STOR {remote}", handle)
+
+
 def main() -> int:
     host = _clean(os.environ.get("FTP_HOST"))
     user = _clean(os.environ.get("FTP_USER"))
@@ -174,7 +197,7 @@ def _hochladen(host: str, port: int, user: str, password: str, files: list[str],
         for local in files:
             remote = posixpath.join(remote_dir, os.path.basename(local))
             with open(local, "rb") as handle:
-                ftp.storbinary(f"STOR {remote}", handle)
+                _sicher_ablegen(ftp, handle, remote)
             print(f"  put {os.path.basename(local)} -> {remote}")
 
         # Skipper Simulator: .htaccess mit Access-Control-Allow-Origin — das Spiel laeuft in der App als lokale Seite und
@@ -182,7 +205,7 @@ def _hochladen(host: str, port: int, user: str, password: str, files: list[str],
         zugang = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htaccess-wetter")
         if os.path.exists(zugang):
             with open(zugang, "rb") as handle:
-                ftp.storbinary(f"STOR {posixpath.join(remote_dir, '.htaccess')}", handle)
+                _sicher_ablegen(ftp, handle, posixpath.join(remote_dir, '.htaccess'))
             print(f"  put htaccess-wetter -> {posixpath.join(remote_dir, '.htaccess')}")
 
         try:

@@ -38,3 +38,10 @@ dazu `index.json` mit Lauf und Modell je Revier. Rund 10 KB je Revier, zusammen 
 2. Ziel der Dateien: zunächst der Webspace (huggie.de), nach dem Umzug Cloudflare R2. Das Hochlade-Skript und die geheimen Zugangsdaten
    (GitHub „Secrets“) fehlen bewusst.
 3. Danach die Adresse im Spiel (`LIVE_ORDNER` in `game/src/livewetter.js`) und in der App (`src/spiel/liveWetter.ts`) eintragen.
+
+## Sicherheit (T-210, 07.12.2026)
+
+- Aktionen in `.github/workflows/` sind per Commit-Fingerabdruck festgelegt (Kommentar nennt die Version). Neue Version: Fingerabdruck über `https://api.github.com/repos/<aktion>/git/ref/tags/<tag>` holen.
+- `requirements.txt`: feste Versionen mit Prüfsummen für Python 3.12 / Linux. Erneuern: `pip download -r <Liste ohne Hashes> -d <leerer Ordner> --only-binary=:all: --platform manylinux_2_28_x86_64 --python-version 3.12 --implementation cp`, dann SHA-256 der Dateien eintragen.
+- Hochladen läuft mit `python -I -S` (nur Standardbibliothek). Dateien werden erst als `*.hochladen` abgelegt und dann umbenannt.
+- `sturmwarn_bodensee.py` schreibt bei leerem, kaputtem oder über 3 Stunden altem DWD-Feed NICHTS (Lauf rot, alte Datei bleibt).

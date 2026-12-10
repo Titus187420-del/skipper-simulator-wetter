@@ -1,9 +1,46 @@
-# Pakete fuer wetter/baue_wetter.py (lokal in .venv, im Ablauf per pip).
-# GRIB2 wird mit cfgrib -> ecCodes gelesen. Das Paket "eccodes" bringt die
-# noetige Bibliothek selbst mit (eccodeslib), es muss nichts per brew/apt
-# installiert werden.
-requests==2.34.2
-numpy==2.5.4
-xarray==2026.9.0
-cfgrib==0.9.15.1
-eccodes==2.50.0
+# Pakete fuer wetter/baue_wetter.py (Ablauf: Python 3.12, Linux x86_64).
+# Feste Versionen MIT Pruefsummen (SHA-256, 07.12.2026, T-210/A3-04): Der Ablauf installiert per
+#   python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
+# und bricht ab, wenn ein Paket nicht zur Pruefsumme passt. Neue Version: Zeile samt Pruefsumme per
+#   pip download ... + sha256sum erneuern (siehe README). Fuer das lokale .venv auf dem Mac gelten diese Zeilen nicht (andere Radformen).
+# GRIB2 wird mit cfgrib -> ecCodes gelesen; eccodeslib bringt die Bibliothek selbst mit.
+attrs==26.1.0 \
+    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+cffi==2.1.1 \
+    --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+cfgrib==0.9.15.1 \
+    --hash=sha256:f1bee90e86917389be9f767051bf32d00f95f6f4e4312b344567511b3cfd62d2
+charset-normalizer==3.5.3 \
+    --hash=sha256:e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6
+click==8.5.1 \
+    --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
+eccodes==2.50.0 \
+    --hash=sha256:1c391099685092ffba426741315230fbc9deb8b87e93b4330ba84df04144448c
+eccodeslib==2.50.0.34 \
+    --hash=sha256:e2da2e099f4b7a196cf9dcddeb1b651dd35d0f7fa693dc2ecc24800ad1ec9ba6
+eckitlib==2.5.0.34 \
+    --hash=sha256:3a28e1a7e2ab1b341e1ffa5688d42a1cf2249eede379b3ec5b4dde044e0cebc4
+findlibs==0.1.5 \
+    --hash=sha256:48088b276ea3699422fb3921934db05f9eddfb3cd3fb689c39f5127a97350661
+idna==3.21 \
+    --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+numpy==2.5.4 \
+    --hash=sha256:fbde6962867ee75b48b0ee29b2b9372ec5d617799dbaf38e82dc0596f2f7738a
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+pandas==3.1.2 \
+    --hash=sha256:fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+python-dateutil==4.0.0 \
+    --hash=sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+tzdata==2026.6 \
+    --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec
+urllib3==2.8.0 \
+    --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
+xarray==2026.9.0 \
+    --hash=sha256:fe349fa871628b1a0a5217af3fe1283a2862d5485156e6eda354fffb81c3bb7c

@@ -63,7 +63,7 @@ def pruefe(adresse: str, max_alter: float) -> bool:
     #
     # Am 2026-09-01 lief der neue Messwert-Ablauf deshalb rot, obwohl die Datei
     # richtig und frisch auf dem Server lag.
-    geschrieben = daten.get("erstellt") or daten.get("updated") or daten.get("time")      # (Skipper Simulator: Feld erstellt)
+    geschrieben = daten.get("erstellt") or daten.get("updated") or daten.get("zeit") or daten.get("time")      # (Skipper Simulator: Feld erstellt)
     if not geschrieben:
         print(f"    FEHLER: {adresse} enthält weder 'updated' noch 'time'")
         return False
