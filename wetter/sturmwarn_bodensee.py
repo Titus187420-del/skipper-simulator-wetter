@@ -71,8 +71,10 @@ def feed_pruefen(feed, jetzt: float | None = None) -> str | None:
         return "Feed ist kein JSON-Objekt"
     if not isinstance(feed.get("binnenSee"), dict):
         return "Feld binnenSee fehlt oder ist kein Objekt"
-    if not isinstance(feed.get("warnings"), dict) or not feed["warnings"]:
-        return "Feld warnings fehlt oder ist leer"
+    # Im echten DWD-Feed ist warnings eine LISTE (11.12.2026: 54 Eintraege); ein Objekt wird weiter angenommen,
+    # falls der DWD das Format wechselt. Alles andere (fehlt, Text, Zahl, leer) gilt als unplausibel (T-386).
+    if not isinstance(feed.get("warnings"), (list, dict)) or not feed["warnings"]:
+        return "Feld warnings fehlt, ist leer oder weder Liste noch Objekt"
     t = feed.get("time")
     if isinstance(t, bool) or not isinstance(t, (int, float)):
         return "Feld time fehlt oder ist keine Zahl"
