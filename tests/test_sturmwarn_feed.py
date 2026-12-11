@@ -42,8 +42,16 @@ class FeedPruefen(unittest.TestCase):
         feed["warnings"] = {"x": feed["warnings"]}
         self.assertIsNone(feed_pruefen(feed, self.jetzt))
 
-    def test_andere_typen_und_leer_sind_unplausibel(self) -> None:
-        for wert in ("text", 5, None, True, [], {}):
+    def test_leere_warnungen_sind_gueltig(self) -> None:
+        # Ruhiger Tag: deutschlandweit keine Warnung. Darf KEINE Fehlermail ausloesen.
+        for wert in ([], {}):
+            feed = copy.deepcopy(self.feed)
+            feed["warnings"] = wert
+            feed["binnenSee"] = {}
+            self.assertIsNone(feed_pruefen(feed, self.jetzt), f"warnings={wert!r} muss gueltig sein")
+
+    def test_andere_typen_sind_unplausibel(self) -> None:
+        for wert in ("text", 5, None, True):
             feed = copy.deepcopy(self.feed)
             feed["warnings"] = wert
             self.assertIsNotNone(feed_pruefen(feed, self.jetzt), f"warnings={wert!r} haette abgelehnt werden muessen")
